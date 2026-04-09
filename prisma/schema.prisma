@@ -1,0 +1,187 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  OWNER
+  SUPER_ADMIN
+}
+
+enum Plan {
+  FREE
+  BASIC
+  PRO
+}
+
+enum AlertType {
+  LOW_STOCK
+  OUT_OF_STOCK
+  DELIVERY_LOGGED
+  SALE_RECORDED
+}
+
+model Profile {
+  id        String   @id // matches Supabase auth.users.id
+  email     String   @unique
+  role      UserRole @default(OWNER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  shop      Shop?
+}
+
+model Shop {
+  id          String   @id @default(cuid())
+  profileId   String   @unique
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  
+  name        String
+  ownerName   String?
+  phone       String?
+  city        String?
+  state       String?
+  gstin       String?
+  plan        Plan     @default(FREE)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  categories  Category[]
+  products    Product[]
+  deliveries  Delivery[]
+  sales       Sale[]
+  alerts      Alert[]
+}
+
+model Category {
+  id        String    @id @default(cuid())
+  shopId    String
+  name      String                        // e.g. "FMCG", "Beverages"
+  emoji     String    @default("📦")      // emoji icon for category
+  color     String    @default("#E8660A") // hex color
+  createdAt DateTime  @default(now())
+
+  shop      Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  products  Product[]
+
+  @@unique([shopId, name])
+}
+
+model Product {
+  id            String    @id @default(cuid())
+  shopId        String
+  categoryId    String?
+  name          String
+  emoji         String    @default("📦")
+  sku           String?
+  unit          String    @default("pcs")   // pcs, kg, ltr, pkt, box, btl, jar, bag
+  currentStock  Float     @default(0)
+  lowStockAt    Float     @default(10)       // alert threshold
+  defaultSupplier String?
+  lastPricePaid Float?
+  notes         String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  category      Category? @relation(fields: [categoryId], references: [id])
+  deliveryItems DeliveryItem[]
+  saleItems     SaleItem[]
+  alerts        Alert[]
+
+  @@index([shopId])
+}
+
+model Delivery {
+  id           String         @id @default(cuid())
+  shopId       String
+  supplierName String
+  billRef      String?        // bill number or reference
+  billImageUrl String?        // photo of physical bill
+  deliveryDate DateTime       @default(now())
+  totalAmount  Float          @default(0)
+  notes        String?
+  createdAt    DateTime       @default(now())
+
+  shop         Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  items        DeliveryItem[]
+
+  @@index([shopId])
+}
+
+model DeliveryItem {
+  id           String   @id @default(cuid())
+  deliveryId   String
+  productId    String
+  quantity     Float
+  unitPrice    Float     // price per unit
+  totalPrice   Float     // quantity * unitPrice
+  createdAt    DateTime  @default(now())
+
+  delivery     Delivery  @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  product      Product   @relation(fields: [productId], references: [id])
+
+  @@index([productId])
+}
+
+model Sale {
+  id        String     @id @default(cuid())
+  shopId    String
+  saleDate  DateTime   @default(now())
+  notes     String?
+  createdAt DateTime   @default(now())
+
+  shop      Shop       @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  items     SaleItem[]
+
+  @@index([shopId])
+}
+
+model SaleItem {
+  id        String   @id @default(cuid())
+  saleId    String
+  productId String
+  quantity  Float
+  notes     String?
+  createdAt DateTime @default(now())
+
+  sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id])
+
+  @@index([productId])
+}
+
+model StockAdjustment {
+  id         String   @id @default(cuid())
+  shopId     String
+  productId  String
+  oldStock   Float
+  newStock   Float
+  reason     String?
+  createdAt  DateTime @default(now())
+
+  @@index([shopId, productId])
+}
+
+model Alert {
+  id        String      @id @default(cuid())
+  shopId    String
+  productId String?
+  type      AlertType
+  message   String
+  isRead    Boolean     @default(false)
+  createdAt DateTime    @default(now())
+
+  shop      Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  product   Product?    @relation(fields: [productId], references: [id])
+
+  @@index([shopId, isRead])
+}
