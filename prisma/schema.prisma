@@ -49,15 +49,19 @@ model Shop {
   city        String?
   state       String?
   gstin       String?
-  plan        Plan     @default(FREE)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  plan            Plan     @default(FREE)
+  isActive        Boolean  @default(true)
+  suspendedAt     DateTime?
+  suspendedReason String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   categories  Category[]
   products    Product[]
   deliveries  Delivery[]
   sales       Sale[]
   alerts      Alert[]
+  stockAdjustments StockAdjustment[]
 }
 
 model Category {
@@ -92,9 +96,10 @@ model Product {
   updatedAt     DateTime  @updatedAt
 
   shop          Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  category      Category? @relation(fields: [categoryId], references: [id])
+  category      Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   deliveryItems DeliveryItem[]
   saleItems     SaleItem[]
+  stockAdjustments StockAdjustment[]
   alerts        Alert[]
 
   @@index([shopId])
@@ -136,6 +141,7 @@ model Sale {
   id        String     @id @default(cuid())
   shopId    String
   saleDate  DateTime   @default(now())
+  billImageUrl String?    // Photo of physical bill
   notes     String?
   createdAt DateTime   @default(now())
 
@@ -150,8 +156,10 @@ model SaleItem {
   saleId    String
   productId String
   quantity  Float
-  notes     String?
-  createdAt DateTime @default(now())
+  unitPrice    Float?   // Price at time of sale
+  sellingPrice Float?   // Actual selling price (incase of manual override)
+  notes        String?
+  createdAt    DateTime @default(now())
 
   sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
   product   Product  @relation(fields: [productId], references: [id])
@@ -168,6 +176,9 @@ model StockAdjustment {
   reason     String?
   createdAt  DateTime @default(now())
 
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
   @@index([shopId, productId])
 }
 
@@ -181,7 +192,7 @@ model Alert {
   createdAt DateTime    @default(now())
 
   shop      Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  product   Product?    @relation(fields: [productId], references: [id])
+  product   Product?    @relation(fields: [productId], references: [id], onDelete: SetNull)
 
   @@index([shopId, isRead])
 }

@@ -57,15 +57,52 @@ export async function middleware(request: NextRequest) {
 
   const { data: { user } } = await supabase.auth.getUser()
 
-  const isAuthPage = request.nextUrl.pathname.startsWith('/login')
-  const isPublicApi = request.nextUrl.pathname.startsWith('/api/public')
+  const pathname = request.nextUrl.pathname
+  const isAuthPage = pathname.startsWith('/login')
+  const isPublicApi = pathname.startsWith('/api/public')
+  const isSuspendedPage = pathname.startsWith('/suspended')
+  const isAdminRoute = pathname.startsWith('/admin')
 
+  // 1. Basic Auth Redirect
   if (!user && !isAuthPage && !isPublicApi) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 
   if (user && isAuthPage) {
     return NextResponse.redirect(new URL('/', request.url))
+  }
+
+  // 2. Shop Activity Check (Enforcement)
+  if (user && !isAuthPage && !isPublicApi && !isSuspendedPage && !isAdminRoute) {
+    // We use a separate admin client with Service Role to bypass RLS (BUG #2)
+    // and check the actual shop status directly in the DB.
+    const adminSupabase = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { cookies: { get: () => undefined, set: () => {}, remove: () => {} } }
+    )
+
+    // Optimization: Get Profile Role first to skip shop check for SUPER_ADMIN (BUG #15)
+    const { data: profile } = await adminSupabase
+      .from('Profile')
+      .select('role')
+      .eq('id', user.id)
+      .single()
+
+    if (profile?.role === 'SUPER_ADMIN') {
+      return response
+    }
+
+    // Check Shop Status
+    const { data: shop } = await adminSupabase
+      .from('Shop')
+      .select('isActive')
+      .eq('profileId', user.id)
+      .single()
+
+    if (shop && shop.isActive === false) {
+      return NextResponse.redirect(new URL('/suspended', request.url))
+    }
   }
 
   return response
